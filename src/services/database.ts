@@ -1,5 +1,15 @@
 import { db } from '../config/firebase';
-import { Worker, Customer, Work, Location, WorkType, SupportCase } from '../types';
+import {
+  Worker,
+  Customer,
+  Work,
+  Location,
+  WorkType,
+  SupportCase,
+  ServiceType,
+  ServiceCategory,
+  AVAILABLE_SERVICES,
+} from '../types';
 
 // Export db for direct queries
 export { db };
@@ -37,6 +47,73 @@ export async function getAvailableWorkersByType(workType: WorkType): Promise<Wor
     return querySnapshot.docs.map((doc) => doc.data() as Worker);
   } catch (error) {
     console.error('Error fetching workers:', error);
+    throw error;
+  }
+}
+
+/**
+ * Get available workers by service type using new service categories
+ * Falls back to legacy workType matching for backward compatibility
+ */
+export async function getAvailableWorkersByServiceType(
+  serviceType: ServiceType,
+  serviceCategory: ServiceCategory
+): Promise<Worker[]> {
+  try {
+    console.log(`[Database] Querying workers for service: ${serviceType} (${serviceCategory})`);
+
+    // Get all available workers first, then filter
+    // Firebase doesn't support complex array queries, so we fetch and filter client-side
+    const querySnapshot = await db.collection(WORKERS_COLLECTION)
+      .where('available', '==', true)
+      .get();
+
+    const allAvailableWorkers = querySnapshot.docs.map((doc) => doc.data() as Worker);
+    console.log(`[Database] Found ${allAvailableWorkers.length} available workers total`);
+
+    // Filter workers who offer this service
+    const matchingWorkers = allAvailableWorkers.filter(worker => {
+      // Check new service categories structure first
+      if (worker.serviceCategories) {
+        switch (serviceCategory) {
+          case 'standard':
+            if (worker.serviceCategories.standardLabour?.includes(serviceType as any)) {
+              return true;
+            }
+            break;
+          case 'skilled':
+            if (worker.serviceCategories.skilledLabour?.includes(serviceType as any)) {
+              return true;
+            }
+            break;
+          case 'hospitality':
+            if (worker.serviceCategories.hospitality?.includes(serviceType as any)) {
+              return true;
+            }
+            break;
+          case 'quickGigz':
+            if (worker.serviceCategories.quickGigz?.includes(serviceType as any)) {
+              return true;
+            }
+            break;
+        }
+      }
+
+      // Fallback to legacy workType for backward compatibility
+      if (worker.workType && worker.workType.length > 0) {
+        const serviceDefinition = AVAILABLE_SERVICES.find(s => s.name === serviceType);
+        if (serviceDefinition && worker.workType.includes(serviceDefinition.workType)) {
+          return true;
+        }
+      }
+
+      return false;
+    });
+
+    console.log(`[Database] ${matchingWorkers.length} workers match service ${serviceType}`);
+    return matchingWorkers;
+  } catch (error) {
+    console.error('[Database] Error fetching workers by service type:', error);
     throw error;
   }
 }
