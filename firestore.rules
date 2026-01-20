@@ -106,5 +106,29 @@ service cloud.firestore {
         resource.data.customerId == request.auth.uid
       );
     }
+
+    // Verification submissions collection (for tools, SmartServe, Forklift)
+    match /verification_submissions/{submissionId} {
+      // Workers can read their own submissions
+      allow read: if request.auth != null && resource.data.workerId == request.auth.uid;
+
+      // Workers can create submissions for themselves
+      allow create: if request.auth != null &&
+        request.resource.data.workerId == request.auth.uid;
+
+      // Workers can update their own pending submissions (to resubmit)
+      allow update: if request.auth != null &&
+        resource.data.workerId == request.auth.uid &&
+        resource.data.status == 'pending';
+
+      // TODO: Add admin role for reviewing submissions
+      // allow update: if request.auth != null && hasAdminRole();
+    }
+
+    // Helper function to check if worker has completed onboarding
+    function hasCompletedOnboarding(workerId) {
+      let workerDoc = get(/databases/$(database)/documents/workers/$(workerId));
+      return workerDoc.data.onboardingComplete == true;
+    }
   }
 }
