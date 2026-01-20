@@ -12,7 +12,6 @@ import {
   Keyboard,
 } from 'react-native';
 import { useAuth } from '../context/AuthContext';
-import { WorkType } from '../types';
 
 interface Props {
   role: 'customer' | 'worker';
@@ -25,7 +24,6 @@ export default function AuthScreen({ role, onBack }: Props) {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
-  const [selectedWorkTypes, setSelectedWorkTypes] = useState<WorkType[]>(['General Labour']);
   const { signUp, signIn } = useAuth();
   const [loading, setLoading] = useState(false);
 
@@ -45,7 +43,8 @@ export default function AuthScreen({ role, onBack }: Props) {
     setLoading(true);
     try {
       if (isSignUp) {
-        await signUp(email, password, name, phoneNumber, role, selectedWorkTypes);
+        // Workers will complete service selection in onboarding flow
+        await signUp(email, password, name, phoneNumber, role);
       } else {
         await signIn(email, password, role);
       }
@@ -53,14 +52,6 @@ export default function AuthScreen({ role, onBack }: Props) {
       Alert.alert('Error', error.message);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const toggleWorkType = (workType: WorkType) => {
-    if (selectedWorkTypes.includes(workType)) {
-      setSelectedWorkTypes(selectedWorkTypes.filter((t) => t !== workType));
-    } else {
-      setSelectedWorkTypes([...selectedWorkTypes, workType]);
     }
   };
 
@@ -114,40 +105,10 @@ export default function AuthScreen({ role, onBack }: Props) {
         />
 
         {isSignUp && role === 'worker' && (
-          <View style={styles.workTypeContainer}>
-            <Text style={styles.label}>Select Work Types:</Text>
-            <TouchableOpacity
-              style={[
-                styles.workTypeButton,
-                selectedWorkTypes.includes('Moving help') && styles.workTypeButtonSelected,
-              ]}
-              onPress={() => toggleWorkType('Moving help')}
-            >
-              <Text
-                style={[
-                  styles.workTypeButtonText,
-                  selectedWorkTypes.includes('Moving help') && styles.workTypeButtonTextSelected,
-                ]}
-              >
-                Moving help
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.workTypeButton,
-                selectedWorkTypes.includes('General Labour') && styles.workTypeButtonSelected,
-              ]}
-              onPress={() => toggleWorkType('General Labour')}
-            >
-              <Text
-                style={[
-                  styles.workTypeButtonText,
-                  selectedWorkTypes.includes('General Labour') && styles.workTypeButtonTextSelected,
-                ]}
-              >
-                General Labour
-              </Text>
-            </TouchableOpacity>
+          <View style={styles.infoBox}>
+            <Text style={styles.infoText}>
+              After signing up, you'll complete a quick onboarding to select your services and tools.
+            </Text>
           </View>
         )}
 
@@ -225,30 +186,18 @@ const styles = StyleSheet.create({
     marginTop: 20,
     fontSize: 16,
   },
-  workTypeContainer: {
+  infoBox: {
+    backgroundColor: '#F0F7FF',
+    padding: 16,
+    borderRadius: 12,
     marginBottom: 15,
-  },
-  label: {
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 10,
-  },
-  workTypeButton: {
     borderWidth: 1,
-    borderColor: '#007AFF',
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 8,
+    borderColor: '#E3F2FD',
   },
-  workTypeButtonSelected: {
-    backgroundColor: '#007AFF',
-  },
-  workTypeButtonText: {
-    color: '#007AFF',
-    fontSize: 16,
+  infoText: {
+    fontSize: 14,
+    color: '#424242',
     textAlign: 'center',
-  },
-  workTypeButtonTextSelected: {
-    color: '#fff',
+    lineHeight: 20,
   },
 });

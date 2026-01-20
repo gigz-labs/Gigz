@@ -143,6 +143,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         totalEarnings: 0,
         rating: 0,
         totalRatings: 0,
+        // New onboarding fields
+        onboardingComplete: false,
+        onboardingStep: 'basic_info',
+        tier: 0,
+        badges: [],
+        serviceCategories: {
+          standardLabour: [],
+          skilledLabour: [],
+          hospitality: [],
+          quickGigz: [],
+        },
+        tools: {
+          hasBasicKit: false,
+          hasHandyKit: false,
+          verificationStatus: 'none',
+        },
+        certifications: {
+          smartServe: { status: 'none' },
+          forklift: { status: 'none' },
+          barReady: { examPassed: false, attempts: 0 },
+        },
       });
       console.log('[AuthContext] Worker profile created successfully');
     } else {
