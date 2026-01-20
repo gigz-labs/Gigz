@@ -497,7 +497,11 @@ export default function ToolsVerificationScreen({ navigation }: Props) {
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>Example Photo</Text>
             <View style={styles.exampleImageContainer}>
-              <Ionicons name="image-outline" size={100} color={COLORS.lightGray} />
+              <Image
+                source={require('../../../assets/Images/toolExamplePhoto.jpeg')}
+                style={styles.exampleImage}
+                resizeMode="contain"
+              />
               <Text style={styles.exampleImageText}>
                 Lay out all your tools on a flat surface with good lighting.
                 Make sure every item is clearly visible.
@@ -966,9 +970,14 @@ const styles = StyleSheet.create({
   exampleImageContainer: {
     backgroundColor: COLORS.veryLightGray,
     borderRadius: 12,
-    padding: 24,
+    padding: 16,
     alignItems: 'center',
     marginBottom: 20,
+  },
+  exampleImage: {
+    width: '100%',
+    height: 200,
+    borderRadius: 8,
   },
   exampleImageText: {
     fontSize: 14,
