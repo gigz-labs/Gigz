@@ -24,8 +24,10 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CustomerStackParamList } from '../../navigation/CustomerNavigator';
 import { useAuth } from '../../context/AuthContext';
-import { WorkType, Location as LocationType, Work } from '../../types';
-import { calculatePrice } from '../../services/pricing';
+import { WorkType, ServiceType, ServiceCategory, Location as LocationType, Work, AVAILABLE_SERVICES } from '../../types';
+import { calculatePrice, calculateNewPrice, SERVICE_HOURLY_RATES, STANDARD_DURATION_OPTIONS, DurationOption, TOOL_BONUS_PER_HOUR } from '../../services/pricing';
+import { COLORS } from '../../constants/colors';
+import { SERVICE_ICONS, CATEGORY_ICONS, CATEGORY_TITLES } from '../../constants/serviceIcons';
 import { findClosestWorker } from '../../services/matching';
 import { calculateETA } from '../../services/eta';
 import { createWork, updateWork, getLastCompletedJobForCustomer } from '../../services/database';
@@ -51,7 +53,11 @@ export default function CustomerHomeScreen() {
   const [currentLocation, setCurrentLocation] = useState<LocationType | null>(null);
   const [workLocation, setWorkLocation] = useState<LocationType | null>(null);
   const [workType, setWorkType] = useState<WorkType>('General Labour');
+  const [serviceType, setServiceType] = useState<ServiceType>('General Labour');
+  const [serviceCategory, setServiceCategory] = useState<ServiceCategory>('standard');
   const [duration, setDuration] = useState('2');
+  const [workerCount, setWorkerCount] = useState(1);
+  const [showServicePicker, setShowServicePicker] = useState(false);
   const [showQuote, setShowQuote] = useState(false);
   const [quote, setQuote] = useState<any>(null);
   const [eta, setEta] = useState<number | null>(null);
@@ -824,7 +830,8 @@ export default function CustomerHomeScreen() {
     console.log('[CustomerHome] Get Quote pressed');
     console.log('[CustomerHome] Work Location:', workLocation);
     console.log('[CustomerHome] Duration:', duration);
-    console.log('[CustomerHome] Work Type:', workType);
+    console.log('[CustomerHome] Service Type:', serviceType);
+    console.log('[CustomerHome] Worker Count:', workerCount);
 
     if (!workLocation) {
       console.log('[CustomerHome] ERROR: No work location selected');
@@ -842,10 +849,16 @@ export default function CustomerHomeScreen() {
     console.log('[CustomerHome] Starting quote calculation...');
     setLoading(true);
     try {
-      // Calculate price
-      const priceCalc = calculatePrice(workType, durationNum);
+      // Calculate price using new pricing engine
+      const priceCalc = calculateNewPrice({
+        serviceType,
+        serviceCategory,
+        durationHours: durationNum,
+        workerCount,
+        requiresTools: false, // Tools bonus applied based on matched worker
+      });
 
-      // Find closest worker and calculate ETA
+      // Find closest worker and calculate ETA (still use legacy workType for matching)
       const closestWorker = await findClosestWorker(workType, workLocation);
       let estimatedETA = null;
 
@@ -875,12 +888,15 @@ export default function CustomerHomeScreen() {
 
     setLoading(true);
     try {
-      // Create work request
+      // Create work request with new fields
       const workData: any = {
         customerId: user.uid,
-        typeOfWork: workType,
+        typeOfWork: workType, // Legacy field for backwards compatibility
+        serviceType: serviceType, // New field
+        serviceCategory: serviceCategory, // New field
         locationOfWork: workLocation,
         durationOfWork: parseFloat(duration),
+        workerCount: workerCount, // New field
         price: quote.total,
         priceBreakdown: quote,
         status: 'requested',
@@ -1337,86 +1353,158 @@ export default function CustomerHomeScreen() {
                 </View>
               )}
 
-              <Text style={styles.sheetLabel}>Type of Work</Text>
-              <View style={styles.workTypeButtons}>
-                <TouchableOpacity
-                  style={[
-                    styles.workTypeButton,
-                    workType === 'Moving help' && styles.workTypeButtonSelected,
-                  ]}
-                  onPress={() => {
-                    setWorkType('Moving help');
-                    setShowQuote(false);
-                  }}
-                >
-                  <Ionicons
-                    name="cube-outline"
-                    size={24}
-                    color={workType === 'Moving help' ? '#fff' : '#000'}
-                    style={styles.workTypeIcon}
-                  />
-                  <Text
-                    style={[
-                      styles.workTypeButtonText,
-                      workType === 'Moving help' && styles.workTypeButtonTextSelected,
-                    ]}
-                  >
-                    Moving help
+              <Text style={styles.sheetLabel}>Type of Service</Text>
+              <TouchableOpacity
+                style={styles.serviceSelector}
+                onPress={() => setShowServicePicker(!showServicePicker)}
+              >
+                <Ionicons
+                  name={(SERVICE_ICONS[serviceType] || 'help-outline') as any}
+                  size={24}
+                  color={COLORS.primary}
+                />
+                <View style={styles.serviceSelectorText}>
+                  <Text style={styles.serviceSelectorTitle}>{serviceType}</Text>
+                  <Text style={styles.serviceSelectorSubtitle}>
+                    ${SERVICE_HOURLY_RATES[serviceType]}/hr
                   </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.workTypeButton,
-                    workType === 'General Labour' && styles.workTypeButtonSelected,
-                  ]}
-                  onPress={() => {
-                    setWorkType('General Labour');
-                    setShowQuote(false);
-                  }}
-                >
-                  <Ionicons
-                    name="hammer-outline"
-                    size={24}
-                    color={workType === 'General Labour' ? '#fff' : '#000'}
-                    style={styles.workTypeIcon}
-                  />
-                  <Text
+                </View>
+                <Ionicons
+                  name={showServicePicker ? 'chevron-up' : 'chevron-down'}
+                  size={20}
+                  color={COLORS.gray}
+                />
+              </TouchableOpacity>
+
+              {showServicePicker && (
+                <View style={styles.servicePickerContainer}>
+                  {(['standard', 'skilled', 'hospitality', 'quickGigz'] as ServiceCategory[]).map((category) => {
+                    const services = AVAILABLE_SERVICES.filter((s) => s.category === category);
+                    return (
+                      <View key={category} style={styles.serviceCategorySection}>
+                        <View style={styles.serviceCategoryHeader}>
+                          <Ionicons
+                            name={CATEGORY_ICONS[category] as any}
+                            size={16}
+                            color={COLORS.gray}
+                          />
+                          <Text style={styles.serviceCategoryTitle}>{CATEGORY_TITLES[category]}</Text>
+                        </View>
+                        <View style={styles.serviceOptionsRow}>
+                          {services.map((service) => (
+                            <TouchableOpacity
+                              key={service.id}
+                              style={[
+                                styles.serviceOption,
+                                serviceType === service.name && styles.serviceOptionSelected,
+                              ]}
+                              onPress={() => {
+                                setServiceType(service.name);
+                                setServiceCategory(category);
+                                setWorkType(service.workType); // Keep legacy field in sync
+                                setShowServicePicker(false);
+                                setShowQuote(false);
+                              }}
+                            >
+                              <Text
+                                style={[
+                                  styles.serviceOptionText,
+                                  serviceType === service.name && styles.serviceOptionTextSelected,
+                                ]}
+                              >
+                                {service.name}
+                              </Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+
+              {/* Worker Count Selector */}
+              <Text style={styles.sheetLabel}>Number of Workers</Text>
+              <View style={styles.workerCountContainer}>
+                {[1, 2, 3, 4].map((count) => (
+                  <TouchableOpacity
+                    key={count}
                     style={[
-                      styles.workTypeButtonText,
-                      workType === 'General Labour' && styles.workTypeButtonTextSelected,
+                      styles.workerCountButton,
+                      workerCount === count && styles.workerCountButtonSelected,
                     ]}
+                    onPress={() => {
+                      setWorkerCount(count);
+                      setShowQuote(false);
+                    }}
                   >
-                    General Labour
-                  </Text>
-                </TouchableOpacity>
+                    <Text
+                      style={[
+                        styles.workerCountText,
+                        workerCount === count && styles.workerCountTextSelected,
+                      ]}
+                    >
+                      {count}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
               </View>
 
-              <Text style={styles.sheetLabel}>Estimated Duration (hours)</Text>
-              <TextInput
-                ref={durationInputRef}
-                style={styles.sheetInput}
-                value={duration}
-                onChangeText={(text) => {
-                  setDuration(text);
-                  setShowQuote(false);
-                }}
-                onFocus={() => {
-                  // Mark field as focused for modal adjustment
-                  setIsDurationFieldFocused(true);
-                  // Scroll to bottom to ensure field is visible above keyboard
-                  setTimeout(() => {
-                    modalScrollViewRef.current?.scrollToEnd({ animated: true });
-                  }, 100);
-                }}
-                onBlur={() => {
-                  // Clear focus state when field is blurred
-                  setIsDurationFieldFocused(false);
-                }}
-                keyboardType="decimal-pad"
-                placeholder="e.g., 2"
-                placeholderTextColor="#999"
-                inputAccessoryViewID={Platform.OS === 'ios' ? inputAccessoryViewID : undefined}
-              />
+              {/* Duration Presets */}
+              <Text style={styles.sheetLabel}>Duration</Text>
+              <View style={styles.durationPresetsContainer}>
+                {STANDARD_DURATION_OPTIONS.map((opt: DurationOption) => (
+                  <TouchableOpacity
+                    key={opt.value}
+                    style={[
+                      styles.durationPresetButton,
+                      parseFloat(duration) === opt.value && styles.durationPresetButtonSelected,
+                    ]}
+                    onPress={() => {
+                      setDuration(String(opt.value));
+                      setShowQuote(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.durationPresetText,
+                        parseFloat(duration) === opt.value && styles.durationPresetTextSelected,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {/* Custom Duration Input - only show if none of the presets are selected */}
+              {!STANDARD_DURATION_OPTIONS.some((opt: DurationOption) => opt.value === parseFloat(duration)) && (
+                <>
+                  <Text style={styles.sheetLabel}>Custom Duration (hours)</Text>
+                  <TextInput
+                    ref={durationInputRef}
+                    style={styles.sheetInput}
+                    value={duration}
+                    onChangeText={(text) => {
+                      setDuration(text);
+                      setShowQuote(false);
+                    }}
+                    onFocus={() => {
+                      setIsDurationFieldFocused(true);
+                      setTimeout(() => {
+                        modalScrollViewRef.current?.scrollToEnd({ animated: true });
+                      }, 100);
+                    }}
+                    onBlur={() => {
+                      setIsDurationFieldFocused(false);
+                    }}
+                    keyboardType="decimal-pad"
+                    placeholder="e.g., 3"
+                    placeholderTextColor="#999"
+                    inputAccessoryViewID={Platform.OS === 'ios' ? inputAccessoryViewID : undefined}
+                  />
+                </>
+              )}
 
               <TouchableOpacity
                 style={[
@@ -1442,12 +1530,40 @@ export default function CustomerHomeScreen() {
               {showQuote && quote && (
                 <View style={styles.quoteContainer}>
                   <Text style={styles.quoteTitle}>Price Breakdown</Text>
+
+                  {/* Service details */}
+                  <View style={styles.quoteHeaderRow}>
+                    <Text style={styles.quoteServiceName}>{serviceType}</Text>
+                    <Text style={styles.quoteRateText}>${SERVICE_HOURLY_RATES[serviceType]}/hr</Text>
+                  </View>
+
                   <View style={styles.quoteRow}>
                     <Text style={styles.quoteLabel}>
-                      Base ({quote.baseHourlyRate}/hr × {duration} hrs)
+                      Base ({workerCount} worker{workerCount > 1 ? 's' : ''} × {duration}h)
                     </Text>
                     <Text style={styles.quoteValue}>${quote.base.toFixed(2)}</Text>
                   </View>
+
+                  {quote.overtimeHours > 0 && (
+                    <View style={styles.quoteRow}>
+                      <Text style={styles.quoteLabel}>
+                        Overtime ({quote.overtimeHours}h × 1.5x)
+                      </Text>
+                      <Text style={styles.quoteValue}>${quote.overtimePay.toFixed(2)}</Text>
+                    </View>
+                  )}
+
+                  {quote.toolsBonus > 0 && (
+                    <View style={styles.quoteRow}>
+                      <Text style={[styles.quoteLabel, { color: COLORS.success }]}>
+                        Tools Bonus (+${TOOL_BONUS_PER_HOUR}/hr)
+                      </Text>
+                      <Text style={[styles.quoteValue, { color: COLORS.success }]}>
+                        +${quote.toolsBonus.toFixed(2)}
+                      </Text>
+                    </View>
+                  )}
+
                   <View style={styles.quoteRow}>
                     <Text style={styles.quoteLabel}>Service Fee (15%)</Text>
                     <Text style={styles.quoteValue}>${quote.serviceFee.toFixed(2)}</Text>
@@ -2115,5 +2231,153 @@ const styles = StyleSheet.create({
     color: '#007AFF',
     fontSize: 17,
     fontWeight: '600',
+  },
+  // Service Picker Styles
+  serviceSelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F5F5F5',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 12,
+    marginBottom: 12,
+    borderWidth: 2,
+    borderColor: '#E0E0E0',
+  },
+  serviceSelectorText: {
+    flex: 1,
+    marginLeft: 12,
+  },
+  serviceSelectorTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#000',
+  },
+  serviceSelectorSubtitle: {
+    fontSize: 13,
+    color: '#666',
+    marginTop: 2,
+  },
+  servicePickerContainer: {
+    backgroundColor: '#F8F8F8',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+  },
+  serviceCategorySection: {
+    marginBottom: 12,
+  },
+  serviceCategoryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+    gap: 6,
+  },
+  serviceCategoryTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#666',
+  },
+  serviceOptionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  serviceOption: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+  },
+  serviceOptionSelected: {
+    backgroundColor: '#000',
+    borderColor: '#000',
+  },
+  serviceOptionText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#000',
+  },
+  serviceOptionTextSelected: {
+    color: '#fff',
+  },
+  // Worker Count Styles
+  workerCountContainer: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 20,
+  },
+  workerCountButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 16,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: '#E0E0E0',
+    backgroundColor: '#fff',
+  },
+  workerCountButtonSelected: {
+    backgroundColor: '#000',
+    borderColor: '#000',
+  },
+  workerCountText: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#000',
+  },
+  workerCountTextSelected: {
+    color: '#fff',
+  },
+  // Duration Preset Styles
+  durationPresetsContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 20,
+  },
+  durationPresetButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#E0E0E0',
+    backgroundColor: '#fff',
+  },
+  durationPresetButtonSelected: {
+    backgroundColor: '#000',
+    borderColor: '#000',
+  },
+  durationPresetText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#000',
+  },
+  durationPresetTextSelected: {
+    color: '#fff',
+  },
+  // Quote Header Styles
+  quoteHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E0E0E0',
+  },
+  quoteServiceName: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#000',
+  },
+  quoteRateText: {
+    fontSize: 14,
+    color: '#666',
+    fontWeight: '500',
   },
 });
