@@ -1,0 +1,110 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper function to check if a worker is Gigz Ready certified
+    function isWorkerCertified(workerId) {
+      let workerDoc = get(/databases/$(database)/documents/workers/$(workerId));
+      return workerDoc.data.gigzReady.courseCompleted == true &&
+             workerDoc.data.gigzReady.exam.lastResult == 'passed';
+    }
+
+    // Workers collection - allow read access to all authenticated users
+    // (customers need to query workers to get quotes)
+    match /workers/{workerId} {
+      allow read: if request.auth != null;
+
+      // Allow worker to update their own profile
+      allow update: if request.auth != null && request.auth.uid == workerId && (
+        // If not changing availability, allow
+        !('available' in request.resource.data) ||
+        request.resource.data.available == resource.data.available ||
+
+        // If going offline (available: false), allow
+        request.resource.data.available == false ||
+
+        // If going online (available: true), must be Gigz Ready certified
+        (request.resource.data.available == true && isWorkerCertified(workerId))
+      );
+
+      // Allow worker to create their own profile (signup)
+      allow create: if request.auth != null && request.auth.uid == workerId;
+
+      // Allow deleting own profile (if needed)
+      allow delete: if request.auth != null && request.auth.uid == workerId;
+    }
+
+    // Customers collection - users can read/write their own data
+    // Workers can also read customer data (needed for active jobs)
+    match /customers/{customerId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == customerId;
+    }
+
+    // Work collection
+    match /work/{workId} {
+      // Allow users to read work they're involved in (as customer, worker, or previously offered worker)
+      // ALSO allow workers to read GigzPool jobs that are open or confirmed by them
+      allow read: if request.auth != null && (
+        resource.data.customerId == request.auth.uid ||
+        resource.data.workerId == request.auth.uid ||
+        resource.data.confirmedWorkerId == request.auth.uid ||
+        ('previouslyOfferedTo' in resource.data &&
+         request.auth.uid in resource.data.previouslyOfferedTo) ||
+        // Allow browsing open GigzPool jobs
+        (resource.data.isGigzPool == true && resource.data.status == 'scheduled_open')
+      );
+
+      // Allow queries for GigzPool jobs
+      // This is needed for subscribeToAvailableGigzPoolJobs, subscribeToWorkerScheduledJobs, etc.
+      allow list: if request.auth != null;
+
+      // Allow customers to create work requests
+      allow create: if request.auth != null &&
+        request.resource.data.customerId == request.auth.uid;
+
+      // Allow updates by customers, assigned workers, or workers who were previously offered the job
+      allow update: if request.auth != null && (
+        // Customer can update their jobs
+        resource.data.customerId == request.auth.uid ||
+
+        // Currently assigned worker can update (must be certified if accepting job)
+        (resource.data.workerId == request.auth.uid &&
+         (resource.data.status != 'pending_worker_response' || isWorkerCertified(request.auth.uid))) ||
+
+        // Confirmed worker can update (for GigzPool) (must be certified)
+        (resource.data.confirmedWorkerId == request.auth.uid && isWorkerCertified(request.auth.uid)) ||
+
+        // Worker who was previously offered the job can update (for reassignment/declination)
+        // No certification check needed here as they're declining, not accepting
+        ('previouslyOfferedTo' in resource.data &&
+         request.auth.uid in resource.data.previouslyOfferedTo) ||
+
+        // Worker confirming an open GigzPool job (MUST be Gigz Ready certified)
+        (resource.data.isGigzPool == true &&
+         resource.data.status == 'scheduled_open' &&
+         request.resource.data.confirmedWorkerId == request.auth.uid &&
+         request.resource.data.workerId == request.auth.uid &&
+         isWorkerCertified(request.auth.uid))
+      );
+    }
+
+    // Support cases collection
+    match /support_cases/{caseId} {
+      // Allow customers to read their own cases
+      allow read: if request.auth != null && (
+        resource.data.customerId == request.auth.uid
+      );
+
+      // Allow customers to create cases for their jobs
+      allow create: if request.auth != null &&
+        request.resource.data.customerId == request.auth.uid;
+
+      // Support team and admins can update cases (for now, allow creator to update)
+      allow update: if request.auth != null && (
+        resource.data.customerId == request.auth.uid
+      );
+    }
+  }
+}
