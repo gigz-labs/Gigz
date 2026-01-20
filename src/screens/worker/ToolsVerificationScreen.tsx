@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -15,7 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS } from '../../constants/colors';
-import { BASIC_GIGZKIT_TOOLS, HANDY_GIGZKIT_ADDITIONAL, ToolKitLevel } from '../../types';
+import { BASIC_GIGZKIT_TOOLS, HANDY_GIGZKIT_ADDITIONAL, ToolKitLevel, Worker } from '../../types';
 import { submitToolsVerification } from '../../services/verificationService';
 
 // All tools combined for the checklist
@@ -24,7 +24,7 @@ const ALL_TOOLS = [
   ...HANDY_GIGZKIT_ADDITIONAL.map(t => ({ name: t, required: 'handy' as const })),
 ];
 
-type Step = 'checklist' | 'results' | 'photo' | 'submitted';
+type Step = 'summary' | 'checklist' | 'results' | 'photo';
 
 interface Props {
   navigation: any;
@@ -32,12 +32,39 @@ interface Props {
 
 export default function ToolsVerificationScreen({ navigation }: Props) {
   const { user, userProfile } = useAuth();
-  const [step, setStep] = useState<Step>('checklist');
-  const [selectedTools, setSelectedTools] = useState<string[]>([]);
+  const worker = userProfile as Worker | null;
+
+  // Get existing submission data
+  const existingStatus = worker?.tools?.verificationStatus ?? 'none';
+  const existingToolsList = worker?.tools?.toolsList ?? [];
+  const existingPhotoUrls = worker?.tools?.toolsPhotoUrls ?? [];
+  const existingRejectionReason = worker?.tools?.rejectionReason;
+  const hasBasicKit = worker?.tools?.hasBasicKit ?? false;
+  const hasHandyKit = worker?.tools?.hasHandyKit ?? false;
+
+  // Determine initial step based on existing status
+  const getInitialStep = (): Step => {
+    if (existingStatus === 'pending' || existingStatus === 'approved' || existingStatus === 'rejected') {
+      return 'summary';
+    }
+    return 'checklist';
+  };
+
+  const [step, setStep] = useState<Step>(getInitialStep());
+  const [selectedTools, setSelectedTools] = useState<string[]>(existingToolsList);
   const [qualification, setQualification] = useState<ToolKitLevel>('none');
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [showExampleModal, setShowExampleModal] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+
+  // Update step when status changes
+  useEffect(() => {
+    if (!isEditing) {
+      setStep(getInitialStep());
+      setSelectedTools(existingToolsList);
+    }
+  }, [existingStatus]);
 
   // Calculate qualification based on selected tools
   const calculateQualification = (tools: string[]): ToolKitLevel => {
@@ -74,14 +101,12 @@ export default function ToolsVerificationScreen({ navigation }: Props) {
 
   const handleTakePhoto = async () => {
     try {
-      // Request camera permission
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       if (status !== 'granted') {
         Alert.alert('Permission Required', 'Camera access is required to verify your tools.');
         return;
       }
 
-      // Launch camera (NOT image library - must be fresh photo)
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: true,
@@ -120,7 +145,12 @@ export default function ToolsVerificationScreen({ navigation }: Props) {
         qualifiesFor: qualification,
       });
 
-      setStep('submitted');
+      // Show success and navigate back
+      Alert.alert(
+        'Submitted!',
+        'Your tools verification has been submitted for review. You\'ll be notified when it\'s reviewed.',
+        [{ text: 'OK', onPress: () => navigation.goBack() }]
+      );
     } catch (error: any) {
       Alert.alert('Error', error.message || 'Failed to submit verification. Please try again.');
     } finally {
@@ -128,9 +158,125 @@ export default function ToolsVerificationScreen({ navigation }: Props) {
     }
   };
 
-  const renderChecklist = () => (
+  const handleEditSubmission = () => {
+    setIsEditing(true);
+    setPhotoUri(null); // Require new photo for resubmission
+    setStep('checklist');
+  };
+
+  const getStatusColor = () => {
+    switch (existingStatus) {
+      case 'approved': return COLORS.success;
+      case 'rejected': return COLORS.error;
+      case 'pending': return COLORS.warning;
+      default: return COLORS.gray;
+    }
+  };
+
+  const getStatusText = () => {
+    switch (existingStatus) {
+      case 'approved': return 'Approved';
+      case 'rejected': return 'Rejected';
+      case 'pending': return 'Pending Review';
+      default: return 'Not Submitted';
+    }
+  };
+
+  const renderSummary = () => (
     <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
       <Text style={styles.title}>Tools Verification</Text>
+
+      {/* Status Badge */}
+      <View style={[styles.statusBanner, { backgroundColor: getStatusColor() + '20' }]}>
+        <Ionicons
+          name={existingStatus === 'approved' ? 'checkmark-circle' : existingStatus === 'rejected' ? 'close-circle' : 'time'}
+          size={28}
+          color={getStatusColor()}
+        />
+        <View style={styles.statusTextContainer}>
+          <Text style={[styles.statusTitle, { color: getStatusColor() }]}>{getStatusText()}</Text>
+          {existingStatus === 'pending' && (
+            <Text style={styles.statusSubtitle}>We're reviewing your submission</Text>
+          )}
+          {existingStatus === 'approved' && (
+            <Text style={styles.statusSubtitle}>You're earning +$2/hr on eligible jobs!</Text>
+          )}
+        </View>
+      </View>
+
+      {/* Rejection Reason */}
+      {existingStatus === 'rejected' && existingRejectionReason && (
+        <View style={styles.rejectionBox}>
+          <View style={styles.rejectionHeader}>
+            <Ionicons name="alert-circle" size={20} color={COLORS.error} />
+            <Text style={styles.rejectionTitle}>Reason for Rejection</Text>
+          </View>
+          <Text style={styles.rejectionReason}>{existingRejectionReason}</Text>
+          <Text style={styles.rejectionHelp}>
+            Please address this issue and resubmit your verification.
+          </Text>
+        </View>
+      )}
+
+      {/* Qualification */}
+      <View style={styles.summarySection}>
+        <Text style={styles.summarySectionTitle}>Qualification</Text>
+        <View style={styles.qualificationBadge}>
+          <Ionicons name="construct" size={20} color={COLORS.basicTools} />
+          <Text style={styles.qualificationText}>
+            {hasHandyKit ? 'Handy GigzKit' : hasBasicKit ? 'Basic GigzKit' :
+              existingToolsList.length > 0 ? 'Pending verification' : 'Not verified'}
+          </Text>
+        </View>
+      </View>
+
+      {/* Submitted Tools */}
+      <View style={styles.summarySection}>
+        <Text style={styles.summarySectionTitle}>Tools Submitted ({existingToolsList.length})</Text>
+        <View style={styles.toolsGrid}>
+          {existingToolsList.map((tool, index) => (
+            <View key={index} style={styles.toolChip}>
+              <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
+              <Text style={styles.toolChipText}>{tool}</Text>
+            </View>
+          ))}
+        </View>
+      </View>
+
+      {/* Photo Preview */}
+      {existingPhotoUrls.length > 0 && (
+        <View style={styles.summarySection}>
+          <Text style={styles.summarySectionTitle}>Photo Submitted</Text>
+          <Image
+            source={{ uri: existingPhotoUrls[0] }}
+            style={styles.summaryPhoto}
+            resizeMode="cover"
+          />
+        </View>
+      )}
+
+      {/* Edit Button */}
+      {(existingStatus === 'rejected' || existingStatus === 'pending') && (
+        <TouchableOpacity
+          style={styles.editButton}
+          onPress={handleEditSubmission}
+        >
+          <Ionicons name="create-outline" size={20} color={COLORS.white} />
+          <Text style={styles.editButtonText}>
+            {existingStatus === 'rejected' ? 'Resubmit Verification' : 'Edit & Resubmit'}
+          </Text>
+        </TouchableOpacity>
+      )}
+
+      <View style={styles.bottomSpacer} />
+    </ScrollView>
+  );
+
+  const renderChecklist = () => (
+    <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <Text style={styles.title}>
+        {isEditing ? 'Edit Tools Selection' : 'Tools Verification'}
+      </Text>
       <Text style={styles.subtitle}>
         Select all the tools you have. You'll need to take a photo of them.
       </Text>
@@ -207,8 +353,19 @@ export default function ToolsVerificationScreen({ navigation }: Props) {
       </View>
 
       <View style={styles.buttonContainer}>
+        {isEditing && (
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={() => {
+              setIsEditing(false);
+              setStep('summary');
+            }}
+          >
+            <Text style={styles.backButtonText}>Cancel</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
-          style={[styles.continueButton, selectedTools.length < 3 && styles.buttonDisabled]}
+          style={[styles.continueButton, selectedTools.length < 3 && styles.buttonDisabled, isEditing && { flex: 1 }]}
           onPress={handleContinueToResults}
           disabled={selectedTools.length < 3}
         >
@@ -413,55 +570,24 @@ export default function ToolsVerificationScreen({ navigation }: Props) {
     </ScrollView>
   );
 
-  const renderSubmitted = () => (
-    <View style={styles.submittedContainer}>
-      <View style={styles.submittedIcon}>
-        <Ionicons name="checkmark-circle" size={80} color={COLORS.success} />
-      </View>
-      <Text style={styles.submittedTitle}>Submitted!</Text>
-      <Text style={styles.submittedText}>
-        Your tools verification has been submitted for review. We'll notify you once it's been reviewed.
-      </Text>
-
-      <View style={styles.submittedInfo}>
-        <View style={styles.submittedInfoRow}>
-          <Text style={styles.submittedLabel}>Qualification:</Text>
-          <Text style={styles.submittedValue}>
-            {qualification === 'handy' ? 'Handy GigzKit' : 'Basic GigzKit'}
-          </Text>
-        </View>
-        <View style={styles.submittedInfoRow}>
-          <Text style={styles.submittedLabel}>Tools:</Text>
-          <Text style={styles.submittedValue}>{selectedTools.length} items</Text>
-        </View>
-        <View style={styles.submittedInfoRow}>
-          <Text style={styles.submittedLabel}>Status:</Text>
-          <View style={styles.pendingBadge}>
-            <Text style={styles.pendingText}>Pending Review</Text>
-          </View>
-        </View>
-      </View>
-
-      <Text style={styles.submittedNote}>
-        Review typically takes 1-2 business days.
-      </Text>
-
-      <TouchableOpacity
-        style={styles.doneButton}
-        onPress={() => navigation.goBack()}
-      >
-        <Text style={styles.doneButtonText}>Done</Text>
-      </TouchableOpacity>
-    </View>
-  );
-
   return (
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.headerBack}
-          onPress={() => step === 'checklist' ? navigation.goBack() : setStep('checklist')}
+          onPress={() => {
+            if (isEditing && step !== 'checklist') {
+              setStep('checklist');
+            } else if (isEditing) {
+              setIsEditing(false);
+              setStep('summary');
+            } else if (step === 'summary' || step === 'checklist') {
+              navigation.goBack();
+            } else {
+              setStep('checklist');
+            }
+          }}
         >
           <Ionicons name="arrow-back" size={24} color={COLORS.dark} />
         </TouchableOpacity>
@@ -469,8 +595,8 @@ export default function ToolsVerificationScreen({ navigation }: Props) {
         <View style={styles.headerSpacer} />
       </View>
 
-      {/* Progress Indicator */}
-      {step !== 'submitted' && (
+      {/* Progress Indicator - only show during flow */}
+      {step !== 'summary' && (
         <View style={styles.progressContainer}>
           <View style={[styles.progressDot, step === 'checklist' && styles.progressDotActive]} />
           <View style={styles.progressLine} />
@@ -481,10 +607,10 @@ export default function ToolsVerificationScreen({ navigation }: Props) {
       )}
 
       {/* Content based on step */}
+      {step === 'summary' && renderSummary()}
       {step === 'checklist' && renderChecklist()}
       {step === 'results' && renderResults()}
       {step === 'photo' && renderPhotoUpload()}
-      {step === 'submitted' && renderSubmitted()}
 
       {/* Example Photo Modal */}
       <Modal
@@ -586,6 +712,121 @@ const styles = StyleSheet.create({
     marginBottom: 20,
     lineHeight: 22,
   },
+  // Summary styles
+  statusBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 20,
+  },
+  statusTextContainer: {
+    marginLeft: 12,
+    flex: 1,
+  },
+  statusTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  statusSubtitle: {
+    fontSize: 13,
+    color: COLORS.darkGray,
+    marginTop: 2,
+  },
+  rejectionBox: {
+    backgroundColor: COLORS.errorLight,
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: COLORS.error,
+  },
+  rejectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+    gap: 8,
+  },
+  rejectionTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.error,
+  },
+  rejectionReason: {
+    fontSize: 14,
+    color: COLORS.dark,
+    marginBottom: 8,
+    fontStyle: 'italic',
+  },
+  rejectionHelp: {
+    fontSize: 13,
+    color: COLORS.gray,
+  },
+  summarySection: {
+    marginBottom: 20,
+  },
+  summarySectionTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.dark,
+    marginBottom: 12,
+  },
+  qualificationBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.veryLightGray,
+    padding: 12,
+    borderRadius: 10,
+    gap: 10,
+  },
+  qualificationText: {
+    fontSize: 15,
+    fontWeight: '500',
+    color: COLORS.dark,
+  },
+  toolsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  toolChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.veryLightGray,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    gap: 6,
+  },
+  toolChipText: {
+    fontSize: 13,
+    color: COLORS.darkGray,
+  },
+  summaryPhoto: {
+    width: '100%',
+    height: 200,
+    borderRadius: 12,
+    backgroundColor: COLORS.veryLightGray,
+  },
+  editButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primary,
+    paddingVertical: 16,
+    borderRadius: 12,
+    marginTop: 12,
+    gap: 8,
+  },
+  editButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.white,
+  },
+  bottomSpacer: {
+    height: 40,
+  },
+  // Checklist styles
   bonusBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -869,78 +1110,6 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   submitButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: COLORS.white,
-  },
-  // Submitted styles
-  submittedContainer: {
-    flex: 1,
-    padding: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  submittedIcon: {
-    marginBottom: 24,
-  },
-  submittedTitle: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: COLORS.dark,
-    marginBottom: 12,
-  },
-  submittedText: {
-    fontSize: 15,
-    color: COLORS.gray,
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 32,
-  },
-  submittedInfo: {
-    width: '100%',
-    backgroundColor: COLORS.veryLightGray,
-    padding: 20,
-    borderRadius: 16,
-    marginBottom: 20,
-  },
-  submittedInfoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  submittedLabel: {
-    fontSize: 14,
-    color: COLORS.gray,
-  },
-  submittedValue: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: COLORS.dark,
-  },
-  pendingBadge: {
-    backgroundColor: COLORS.warningLight,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  pendingText: {
-    fontSize: 12,
-    color: COLORS.warning,
-    fontWeight: '600',
-  },
-  submittedNote: {
-    fontSize: 13,
-    color: COLORS.gray,
-    marginBottom: 32,
-  },
-  doneButton: {
-    backgroundColor: COLORS.primary,
-    paddingVertical: 16,
-    paddingHorizontal: 48,
-    borderRadius: 12,
-  },
-  doneButtonText: {
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.white,

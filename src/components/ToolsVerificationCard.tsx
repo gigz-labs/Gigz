@@ -10,6 +10,8 @@ interface ToolsVerificationCardProps {
   hasBasicKit: boolean;
   hasHandyKit: boolean;
   verificationStatus: VerificationStatus;
+  rejectionReason?: string;
+  toolsCount?: number;
 }
 
 export default function ToolsVerificationCard({
@@ -17,16 +19,22 @@ export default function ToolsVerificationCard({
   hasBasicKit,
   hasHandyKit,
   verificationStatus,
+  rejectionReason,
+  toolsCount,
 }: ToolsVerificationCardProps) {
   const getStatusConfig = () => {
-    // If no tools claimed, show "Not Applicable"
-    if (!hasBasicKit && !hasHandyKit) {
+    // Check if there's a pending submission (toolsCount > 0 but no kit yet)
+    const hasPendingSubmission = verificationStatus === 'pending';
+    const hasTools = hasBasicKit || hasHandyKit || (toolsCount && toolsCount > 0);
+
+    if (!hasTools && verificationStatus === 'none') {
       return {
-        label: 'Not Claimed',
+        label: 'Not Started',
         color: COLORS.gray,
         backgroundColor: COLORS.veryLightGray,
-        ctaText: 'Add Tools',
+        ctaText: 'Get Started',
         showBonus: false,
+        subtitle: 'Verify your tools to earn +$2/hr bonus.',
       };
     }
 
@@ -38,22 +46,25 @@ export default function ToolsVerificationCard({
           backgroundColor: COLORS.warningLight,
           ctaText: 'Verify Tools',
           showBonus: false,
+          subtitle: 'Upload a photo to verify your tools.',
         };
       case 'pending':
         return {
-          label: 'Under Review',
+          label: 'Pending Review',
           color: COLORS.warning,
           backgroundColor: COLORS.warningLight,
           ctaText: 'View Status',
           showBonus: false,
+          subtitle: 'Your submission is being reviewed.',
         };
       case 'approved':
         return {
-          label: 'Verified',
+          label: 'Approved',
           color: COLORS.success,
           backgroundColor: COLORS.successLight,
           ctaText: 'View Details',
           showBonus: true,
+          subtitle: 'Your tools have been verified!',
         };
       case 'rejected':
         return {
@@ -62,12 +73,13 @@ export default function ToolsVerificationCard({
           backgroundColor: COLORS.errorLight,
           ctaText: 'Resubmit',
           showBonus: false,
+          subtitle: 'Please address the issue and resubmit.',
         };
     }
   };
 
   const statusConfig = getStatusConfig();
-  const toolType = hasHandyKit ? 'Handy GigzKit' : hasBasicKit ? 'Basic GigzKit' : 'No Tools';
+  const toolType = hasHandyKit ? 'Handy GigzKit' : hasBasicKit ? 'Basic GigzKit' : null;
 
   return (
     <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.7}>
@@ -78,11 +90,7 @@ export default function ToolsVerificationCard({
           </View>
           <View style={styles.textContainer}>
             <Text style={styles.title}>Tool Verification</Text>
-            <Text style={styles.subtitle}>
-              {hasBasicKit || hasHandyKit
-                ? `Verify your ${toolType} to earn bonus pay.`
-                : 'Claim tools during onboarding to earn +$2/hr.'}
-            </Text>
+            <Text style={styles.subtitle}>{statusConfig.subtitle}</Text>
           </View>
         </View>
 
@@ -93,27 +101,36 @@ export default function ToolsVerificationCard({
         </View>
       </View>
 
-      {/* Current tool status */}
-      {(hasBasicKit || hasHandyKit) && (
+      {/* Rejection Reason */}
+      {verificationStatus === 'rejected' && rejectionReason && (
+        <View style={styles.rejectionContainer}>
+          <Ionicons name="alert-circle" size={16} color={COLORS.error} />
+          <Text style={styles.rejectionText} numberOfLines={2}>
+            {rejectionReason}
+          </Text>
+        </View>
+      )}
+
+      {/* Current tool status - show when approved */}
+      {toolType && verificationStatus === 'approved' && (
         <View style={styles.toolsContainer}>
-          {hasBasicKit && (
-            <View style={styles.toolTag}>
-              <Ionicons name="construct-outline" size={14} color={COLORS.darkGray} />
-              <Text style={styles.toolText}>Basic Kit</Text>
-              {hasBasicKit && verificationStatus === 'approved' && (
-                <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
-              )}
-            </View>
-          )}
-          {hasHandyKit && (
-            <View style={styles.toolTag}>
-              <Ionicons name="hammer-outline" size={14} color={COLORS.darkGray} />
-              <Text style={styles.toolText}>Handy Kit</Text>
-              {hasHandyKit && verificationStatus === 'approved' && (
-                <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
-              )}
-            </View>
-          )}
+          <View style={styles.toolTag}>
+            <Ionicons
+              name={hasHandyKit ? "hammer" : "construct"}
+              size={14}
+              color={COLORS.success}
+            />
+            <Text style={styles.toolText}>{toolType}</Text>
+            <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
+          </View>
+        </View>
+      )}
+
+      {/* Pending submission info */}
+      {verificationStatus === 'pending' && toolsCount && toolsCount > 0 && (
+        <View style={styles.pendingInfo}>
+          <Ionicons name="time-outline" size={14} color={COLORS.warning} />
+          <Text style={styles.pendingText}>{toolsCount} tools submitted</Text>
         </View>
       )}
 
@@ -193,6 +210,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  rejectionContainer: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: COLORS.errorLight,
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 12,
+    gap: 8,
+  },
+  rejectionText: {
+    fontSize: 13,
+    color: COLORS.error,
+    flex: 1,
+    fontStyle: 'italic',
+  },
   toolsContainer: {
     flexDirection: 'row',
     gap: 8,
@@ -201,7 +233,7 @@ const styles = StyleSheet.create({
   toolTag: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.veryLightGray,
+    backgroundColor: COLORS.successLight,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
@@ -209,7 +241,18 @@ const styles = StyleSheet.create({
   },
   toolText: {
     fontSize: 12,
-    color: COLORS.darkGray,
+    color: COLORS.success,
+    fontWeight: '600',
+  },
+  pendingInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 12,
+  },
+  pendingText: {
+    fontSize: 13,
+    color: COLORS.warning,
     fontWeight: '500',
   },
   bonusContainer: {

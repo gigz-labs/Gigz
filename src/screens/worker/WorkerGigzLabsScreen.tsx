@@ -66,6 +66,8 @@ export default function WorkerGigzLabsScreen() {
   const hasBasicKit = worker?.tools?.hasBasicKit ?? false;
   const hasHandyKit = worker?.tools?.hasHandyKit ?? false;
   const toolsVerificationStatus = worker?.tools?.verificationStatus ?? 'none';
+  const toolsRejectionReason = worker?.tools?.rejectionReason;
+  const toolsCount = worker?.tools?.toolsList?.length ?? 0;
   const smartServeStatus = worker?.certifications?.smartServe?.status ?? 'none';
   const smartServeExpiry = worker?.certifications?.smartServe?.expiryDate;
   const forkliftStatus = worker?.certifications?.forklift?.status ?? 'none';
@@ -107,6 +109,8 @@ export default function WorkerGigzLabsScreen() {
           hasBasicKit={hasBasicKit}
           hasHandyKit={hasHandyKit}
           verificationStatus={toolsVerificationStatus}
+          rejectionReason={toolsRejectionReason}
+          toolsCount={toolsCount}
         />
 
         {/* Section: Skill Certifications */}
