@@ -16,12 +16,14 @@ service cloud.firestore {
       allow read: if request.auth != null;
 
       // Allow worker to update their own profile
+      // Only enforce certification check when trying to go online (available: true)
       allow update: if request.auth != null && request.auth.uid == workerId && (
-        // If not changing availability, allow
+        // If availability is not changing, allow all updates
+        !('available' in resource.data) ||
         !('available' in request.resource.data) ||
         request.resource.data.available == resource.data.available ||
 
-        // If going offline (available: false), allow
+        // If going offline (available: false), always allow
         request.resource.data.available == false ||
 
         // If going online (available: true), must be Gigz Ready certified
