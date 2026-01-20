@@ -18,6 +18,9 @@ import WorkerJobBankScreen from '../screens/worker/WorkerJobBankScreen';
 import CancellationDetailsScreen from '../screens/worker/CancellationDetailsScreen';
 import GigzReadyScreen from '../screens/worker/GigzReadyScreen';
 import HandyGigzScreen from '../screens/worker/HandyGigzScreen';
+import ToolsVerificationScreen from '../screens/worker/ToolsVerificationScreen';
+import SmartServeVerificationScreen from '../screens/worker/SmartServeVerificationScreen';
+import ForkliftVerificationScreen from '../screens/worker/ForkliftVerificationScreen';
 import { Work } from '../types';
 
 export type WorkerStackParamList = {
@@ -33,6 +36,9 @@ export type WorkerStackParamList = {
   CancellationDetails: { job: Work };
   GigzReady: undefined;
   HandyGigz: undefined;
+  ToolsVerification: undefined;
+  SmartServeVerification: undefined;
+  ForkliftVerification: undefined;
 };
 
 export type WorkerTabParamList = {
@@ -158,6 +164,21 @@ export default function WorkerNavigator() {
         name="HandyGigz"
         component={HandyGigzScreen}
         options={{ title: 'Handy Gigz Certification' }}
+      />
+      <Stack.Screen
+        name="ToolsVerification"
+        component={ToolsVerificationScreen}
+        options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="SmartServeVerification"
+        component={SmartServeVerificationScreen}
+        options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="ForkliftVerification"
+        component={ForkliftVerificationScreen}
+        options={{ headerShown: false }}
       />
     </Stack.Navigator>
   );

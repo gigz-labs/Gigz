@@ -34,30 +34,15 @@ export default function WorkerGigzLabsScreen() {
   };
 
   const handleToolsVerificationPress = () => {
-    // TODO: Navigate to tools verification screen
-    Alert.alert(
-      'Tool Verification',
-      'Upload photos of your tools to verify ownership and earn the $2/hr bonus.',
-      [{ text: 'OK' }]
-    );
+    navigation.navigate('ToolsVerification');
   };
 
   const handleSmartServePress = () => {
-    // TODO: Navigate to SmartServe upload screen
-    Alert.alert(
-      'SmartServe Upload',
-      'Upload your SmartServe certificate to unlock hospitality jobs.',
-      [{ text: 'OK' }]
-    );
+    navigation.navigate('SmartServeVerification');
   };
 
   const handleForkliftPress = () => {
-    // TODO: Navigate to Forklift certification upload screen
-    Alert.alert(
-      'Forklift Certification',
-      'Upload your forklift operator certification to unlock forklift jobs.',
-      [{ text: 'OK' }]
-    );
+    navigation.navigate('ForkliftVerification');
   };
 
   const handleBarReadyPress = () => {
